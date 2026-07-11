@@ -132,7 +132,16 @@ jobs:
             Copy-Item $_.FullName -Destination (Join-Path $out $_.Name) -Force
           }
 
-          Copy-Item msdfgen-src/LICENSE -Destination (Join-Path $out "msdfgen.txt") -Force
+          $licenseCandidates = @(
+            "msdfgen-src/LICENSE",
+            "msdfgen-src/LICENSE.txt",
+            "msdfgen-src/LICENSE.md"
+          )
+          $licensePath = $licenseCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $licensePath) {
+            throw "No license file found in msdfgen-src."
+          }
+          Copy-Item $licensePath -Destination (Join-Path $out "msdfgen.txt") -Force
 
           $manifest = Join-Path $out "README.txt"
           @(
