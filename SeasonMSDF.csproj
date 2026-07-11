@@ -2,16 +2,37 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-	<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <IsPackable>true</IsPackable>
+    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>SeasonMSDF</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>SeasonRealms</Authors>
+    <Company>SeasonRealms</Company>
+    <Description>SeasonMSDF is a fully managed C# MSDF/MTSDF generation library based on the msdfgen pipeline, with bundled OpenType/TrueType outline loading via Typography.OpenFont.</Description>
+    <PackageTags>msdf;mtsdf;sdf;font;text;typography;gamedev;rendering</PackageTags>
+    <PackageProjectUrl>https://github.com/SeasonRealms/SeasonMSDF</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/SeasonRealms/SeasonMSDF</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
   </PropertyGroup>
 
-  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('windows'))">
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <!--<ItemGroup Condition="$([MSBuild]::IsOSPlatform('windows'))">
     <Content Include="runtimes\win-x64\native\**\*">
       <Link>runtimes\win-x64\native\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-  </ItemGroup>
+  </ItemGroup>-->
 
 </Project>
