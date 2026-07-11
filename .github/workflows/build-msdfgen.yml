@@ -1,0 +1,164 @@
+name: build-msdfgen.yml
+
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: "CMake build type"
+        required: true
+        type: choice
+        default: "Release"
+        options:
+          - Release
+          - Debug
+      msdfgen_ref:
+        description: "SeasonRealms/msdfgen tag / branch / commit"
+        required: true
+        default: "master"
+      build_parallel:
+        description: "Parallel build jobs"
+        required: false
+        default: "4"
+
+permissions:
+  contents: read
+
+env:
+  MSDFGEN_REPO: SeasonRealms/msdfgen
+
+jobs:
+  build-windows:
+    runs-on: windows-2022
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout SeasonMSDF repository
+        uses: actions/checkout@v4
+
+      - name: Checkout SeasonRealms/msdfgen
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.MSDFGEN_REPO }}
+          ref: ${{ github.event.inputs.msdfgen_ref }}
+          path: msdfgen-src
+          submodules: recursive
+
+      - name: Setup MSVC Developer Command Prompt
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+
+      - name: Bootstrap vcpkg
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/microsoft/vcpkg.git vcpkg
+          & .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+          "VCPKG_ROOT=$PWD\vcpkg" | Out-File -FilePath $env:GITHUB_ENV -Encoding ascii -Append
+
+      - name: Configure CMake
+        shell: pwsh
+        working-directory: msdfgen-src
+        run: |
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          $installDir = Join-Path $PWD "install"
+          $toolchainFile = Join-Path $env:VCPKG_ROOT "scripts/buildsystems/vcpkg.cmake"
+
+          $cmakeArgs = @(
+            '-S', '.',
+            '-B', 'build',
+            '-G', 'Ninja',
+            '-DCMAKE_C_COMPILER=cl.exe',
+            '-DCMAKE_CXX_COMPILER=cl.exe',
+            "-DCMAKE_BUILD_TYPE=${{ github.event.inputs.configuration }}",
+            "-DCMAKE_TOOLCHAIN_FILE=$toolchainFile",
+            '-DVCPKG_TARGET_TRIPLET=x64-windows-static',
+            '-DBUILD_SHARED_LIBS=ON',
+            '-DMSDFGEN_BUILD_STANDALONE=OFF',
+            '-DMSDFGEN_USE_SKIA=OFF',
+            '-DMSDFGEN_INSTALL=ON',
+            "-DCMAKE_INSTALL_PREFIX=$installDir"
+          )
+
+          Write-Host "Running: cmake $($cmakeArgs -join ' ')"
+          & cmake @cmakeArgs
+
+      - name: Build
+        shell: pwsh
+        working-directory: msdfgen-src
+        run: |
+          cmake --build build --config "${{ github.event.inputs.configuration }}" --parallel "${{ github.event.inputs.build_parallel }}"
+
+      - name: Install
+        shell: pwsh
+        working-directory: msdfgen-src
+        run: |
+          cmake --install build --config "${{ github.event.inputs.configuration }}" --prefix install
+
+      - name: Collect artifacts
+        shell: pwsh
+        run: |
+          $out = "out/runtimes/win-x64/native/msdfgen"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+
+          $installRoot = Join-Path $PWD "msdfgen-src/install"
+          $binDir = Join-Path $installRoot "bin"
+          $includeDir = Join-Path $installRoot "include"
+          $libDir = Join-Path $installRoot "lib"
+
+          if (-not (Test-Path $binDir)) {
+            throw "Install bin directory not found: $binDir"
+          }
+
+          $dlls = Get-ChildItem -Path $binDir -File -Filter "msdfgen*.dll" -ErrorAction Stop
+          if ($dlls.Count -eq 0) {
+            throw "No msdfgen DLLs were produced."
+          }
+
+          foreach ($dll in $dlls) {
+            Copy-Item $dll.FullName -Destination $out -Force
+          }
+
+          if (Test-Path $includeDir) {
+            Copy-Item $includeDir -Destination (Join-Path $out "include") -Recurse -Force
+          }
+
+          if (Test-Path $libDir) {
+            Get-ChildItem -Path $libDir -Recurse -File -Include "*.lib" | ForEach-Object {
+              Copy-Item $_.FullName -Destination (Join-Path $out $_.Name) -Force
+            }
+          }
+
+          Get-ChildItem msdfgen-src/build -Recurse -File -Include "*.pdb" | ForEach-Object {
+            Copy-Item $_.FullName -Destination (Join-Path $out $_.Name) -Force
+          }
+
+          Copy-Item msdfgen-src/LICENSE -Destination (Join-Path $out "msdfgen.txt") -Force
+
+          $manifest = Join-Path $out "README.txt"
+          @(
+            "MSDFGEN_REPO: https://github.com/${{ env.MSDFGEN_REPO }}",
+            "MSDFGEN_REF: ${{ github.event.inputs.msdfgen_ref }}",
+            "Configuration: ${{ github.event.inputs.configuration }}",
+            "Platform: win-x64",
+            "Generator: Ninja + MSVC",
+            "Vcpkg triplet: x64-windows-static",
+            "BUILD_SHARED_LIBS: ON",
+            "MSDFGEN_BUILD_STANDALONE: OFF",
+            "MSDFGEN_USE_SKIA: OFF",
+            "",
+            "This artifact packages the Windows x64 shared libraries built from SeasonRealms/msdfgen.",
+            "",
+            "Artifact contents:"
+          ) | Set-Content -Path $manifest -Encoding ascii
+
+          Get-ChildItem $out -Recurse -File | ForEach-Object {
+            $relativePath = $_.FullName.Substring((Resolve-Path $out).Path.Length + 1)
+            Add-Content -Path $manifest -Value $relativePath -Encoding ascii
+          }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: msdfgen-win-x64-${{ github.event.inputs.configuration }}
+          path: out/runtimes/win-x64/native/msdfgen/
+          if-no-files-found: error
