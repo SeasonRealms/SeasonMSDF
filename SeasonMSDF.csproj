@@ -19,6 +19,7 @@
     <PackageProjectUrl>https://github.com/SeasonRealms/SeasonMSDF</PackageProjectUrl>
     <RepositoryUrl>https://github.com/SeasonRealms/SeasonMSDF</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
+	<PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
