@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 // https://github.com/SeasonRealms/SeasonMSDF
 
-namespace SeasonMSDF;
+namespace Season.MSDF;
 
 /// <summary>
 /// Multi-channel signed distance field generation API.
@@ -331,5 +331,48 @@ public static class Msdfgen
         MsdfErrorCorrection.Correct(output, shape,
             new Projection(scale, translate), range,
             new MSDFGeneratorConfig(false, errorCorrectionConfig));
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Performance Optimization Tier 3 - Parallel MTSDF Generation (2026-07-12)
+    //   No impact on quality: each row is computed independently using the exact same algorithm.
+    //   Each thread owns its own ShapeDistanceFinder to avoid EdgeCache contention.
+    //   Expected speedup: 3-4x on a 4-core CPU.
+    // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Generates MTSDF in parallel. Rows are distributed across the thread pool, and each thread uses its own ShapeDistanceFinder.
+    /// Error correction is not executed on the parallel path, so disable it through config before calling this method.
+    /// </summary>
+    public static void GenerateMTSDFParallel(BitmapSection output, Shape shape, Projection projection, Range range, MSDFGeneratorConfig? config = null)
+    {
+        config ??= new MSDFGeneratorConfig();
+        var transformation = new SDFTransformation(projection, new DistanceMapping(range));
+        output.Reorient(shape.GetYAxisOrientation());
+
+        int width = output.Width;
+        int height = output.Height;
+
+        Parallel.For(0, height, y =>
+        {
+            var distanceFinder = new ShapeDistanceFinder(shape);
+            int xDirection = 1;
+            int x = xDirection < 0 ? width - 1 : 0;
+
+            for (int col = 0; col < width; ++col)
+            {
+                Vector2 p = transformation.Unproject(new Vector2(x + .5, y + .5));
+                MultiAndTrueDistance distance = distanceFinder.ComputeMultiAndTrueDistance(p, config.OverlapSupport);
+                Span<float> pixel = output.Pixel(x, y);
+                pixel[0] = (float)transformation.DistanceMapping.Map(distance.R);
+                pixel[1] = (float)transformation.DistanceMapping.Map(distance.G);
+                pixel[2] = (float)transformation.DistanceMapping.Map(distance.B);
+                pixel[3] = (float)transformation.DistanceMapping.Map(distance.A);
+                x += xDirection;
+            }
+        });
+
+        // Error correction is NOT run here — it is NOT thread-safe (uses shared stencil buffer).
+        // Callers must set ErrorMode=DISABLED when using this path.
     }
 }

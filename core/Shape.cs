@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 // https://github.com/SeasonRealms/SeasonMSDF
 
-namespace SeasonMSDF;
+namespace Season.MSDF;
 
 // Threshold of the dot product of adjacent edge directions to be considered convergent.
 public static class ShapeConstants

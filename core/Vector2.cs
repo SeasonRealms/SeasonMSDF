@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 // https://github.com/SeasonRealms/SeasonMSDF
 
-namespace SeasonMSDF;
+namespace Season.MSDF;
 
 /// <summary>
 /// A 2-dimensional euclidean floating-point vector.

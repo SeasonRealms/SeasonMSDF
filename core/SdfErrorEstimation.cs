@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 // https://github.com/SeasonRealms/SeasonMSDF
 
-namespace SeasonMSDF;
+namespace Season.MSDF;
 
 /// <summary>
 /// Analytically constructs scanlines from SDF data and estimates SDF rendering error.

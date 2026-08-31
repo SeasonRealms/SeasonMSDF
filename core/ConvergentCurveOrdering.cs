@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 // https://github.com/SeasonRealms/SeasonMSDF
 
-namespace SeasonMSDF;
+namespace Season.MSDF;
 
 /// <summary>
 /// For curves a, b converging at P = a-&gt;point(1) = b-&gt;point(0) with the same

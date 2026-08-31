@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 // https://github.com/SeasonRealms/SeasonMSDF
 
-namespace SeasonMSDF;
+namespace Season.MSDF;
 
 /// <summary>
 /// Finds the distance between a point and a Shape using the specified distance metric.
@@ -14,20 +14,38 @@ public class ShapeDistanceFinder
     /// <summary>Specifies which distance metric to compute.</summary>
     public enum DistanceMode
     {
-        TrueDistance,             // SDF – exact distance
-        PerpendicularDistance,    // PSDF – perpendicular distance
-        MultiDistance,            // MSDF – per-channel perpendicular distance
-        MultiAndTrueDistance      // MTSDF – per-channel + alpha true distance
+        TrueDistance,             // SDF - exact distance
+        PerpendicularDistance,    // PSDF - perpendicular distance
+        MultiDistance,            // MSDF - per-channel perpendicular distance
+        MultiAndTrueDistance      // MTSDF - per-channel plus alpha true distance
     }
 
     private readonly Shape _shape;
     private readonly EdgeCache[] _caches;
+    private readonly double[] _contourL;
+    private readonly double[] _contourB;
+    private readonly double[] _contourR;
+    private readonly double[] _contourT;
     private int _cacheIndex;
 
     public ShapeDistanceFinder(Shape shape)
     {
         _shape = shape;
         _caches = new EdgeCache[shape.EdgeCount()];
+
+        int n = shape.Contours.Count;
+        _contourL = new double[n];
+        _contourB = new double[n];
+        _contourR = new double[n];
+        _contourT = new double[n];
+        for (int i = 0; i < n; i++)
+        {
+            _contourL[i] = double.PositiveInfinity;
+            _contourB[i] = double.PositiveInfinity;
+            _contourR[i] = double.NegativeInfinity;
+            _contourT[i] = double.NegativeInfinity;
+            shape.Contours[i].Bound(ref _contourL[i], ref _contourB[i], ref _contourR[i], ref _contourT[i]);
+        }
     }
 
     // --- Public entry points ---
@@ -213,6 +231,33 @@ public class ShapeDistanceFinder
         return windings;
     }
 
+    /// <summary>
+    /// Bounding-box-based sign correction for per-contour scalar distances.
+    /// The interior of a simple closed contour must lie within its bounding box,
+    /// so any point outside the bounding box must also be outside the contour.
+    /// However, per-edge signed distance can sometimes report a positive sign for
+    /// an exterior point near a convex corner cap
+    /// (both adjacent edges produce nearly equal opposite signs, and the positive
+    /// one wins by a small margin), which can cause the overlap combiner to
+    /// incorrectly treat the contour as containing the query point and produce
+    /// filled-block artifacts. For points outside the bounding box, this code
+    /// forces the exterior sign based on winding direction (w > 0 -> negative,
+    /// w < 0 -> positive), eliminating only false positives.
+    /// </summary>
+    private double CorrectedScalar(int contourIndex, Vector2 p, double d)
+    {
+        if (contourIndex < 0 || contourIndex >= _contourL.Length)
+            return d;
+        if (p.X < _contourL[contourIndex] || p.X > _contourR[contourIndex] ||
+            p.Y < _contourB[contourIndex] || p.Y > _contourT[contourIndex])
+        {
+            int w = _shape.Contours[contourIndex].Winding();
+            if (w > 0) return -Math.Abs(d);
+            if (w < 0) return Math.Abs(d);
+        }
+        return d;
+    }
+
     // --- Overlap combining (double distance) ---
 
     private double CombineOverlappingDouble<TSelector>(Vector2 origin, List<TSelector> selectors, int[] windings,
@@ -226,7 +271,7 @@ public class ShapeDistanceFinder
 
         for (int i = 0; i < n; i++)
         {
-            double d = getDist(selectors[i]);
+            double d = CorrectedScalar(i, origin, getDist(selectors[i]));
             combined.Merge(selectors[i]);
             if (windings[i] > 0 && d >= 0) inner.Merge(selectors[i]);
             if (windings[i] < 0 && d <= 0) outer.Merge(selectors[i]);
@@ -246,7 +291,7 @@ public class ShapeDistanceFinder
             for (int i = 0; i < n; i++)
                 if (windings[i] > 0)
                 {
-                    double d = getDist(selectors[i]);
+                    double d = CorrectedScalar(i, origin, getDist(selectors[i]));
                     if (Math.Abs(d) < Math.Abs(outerDist) && d > distance)
                         distance = d;
                 }
@@ -258,7 +303,7 @@ public class ShapeDistanceFinder
             for (int i = 0; i < n; i++)
                 if (windings[i] < 0)
                 {
-                    double d = getDist(selectors[i]);
+                    double d = CorrectedScalar(i, origin, getDist(selectors[i]));
                     if (Math.Abs(d) < Math.Abs(innerDist) && d < distance)
                         distance = d;
                 }
@@ -269,7 +314,7 @@ public class ShapeDistanceFinder
         for (int i = 0; i < n; i++)
             if (windings[i] != winding)
             {
-                double d = getDist(selectors[i]);
+                double d = CorrectedScalar(i, origin, getDist(selectors[i]));
                 if (d * distance >= 0 && Math.Abs(d) < Math.Abs(distance))
                     distance = d;
             }
@@ -297,7 +342,7 @@ public class ShapeDistanceFinder
 
         for (int i = 0; i < n; i++)
         {
-            double d = Resolve(getDist(selectors[i]));
+            double d = CorrectedScalar(i, origin, Resolve(getDist(selectors[i])));
             combined.Merge(selectors[i]);
             if (windings[i] > 0 && d >= 0) inner.Merge(selectors[i]);
             if (windings[i] < 0 && d <= 0) outer.Merge(selectors[i]);
@@ -320,7 +365,8 @@ public class ShapeDistanceFinder
                 if (windings[i] > 0)
                 {
                     MultiDistance d = getDist(selectors[i]);
-                    if (Math.Abs(Resolve(d)) < Math.Abs(outerScalar) && Resolve(d) > Resolve(distance))
+                    double dr = CorrectedScalar(i, origin, Resolve(d));
+                    if (Math.Abs(dr) < Math.Abs(outerScalar) && dr > Resolve(distance))
                         distance = d;
                 }
         }
@@ -332,7 +378,8 @@ public class ShapeDistanceFinder
                 if (windings[i] < 0)
                 {
                     MultiDistance d = getDist(selectors[i]);
-                    if (Math.Abs(Resolve(d)) < Math.Abs(innerScalar) && Resolve(d) < Resolve(distance))
+                    double dr = CorrectedScalar(i, origin, Resolve(d));
+                    if (Math.Abs(dr) < Math.Abs(innerScalar) && dr < Resolve(distance))
                         distance = d;
                 }
         }
@@ -343,7 +390,8 @@ public class ShapeDistanceFinder
             if (windings[i] != winding)
             {
                 MultiDistance d = getDist(selectors[i]);
-                if (Resolve(d) * Resolve(distance) >= 0 && Math.Abs(Resolve(d)) < Math.Abs(Resolve(distance)))
+                double dr = CorrectedScalar(i, origin, Resolve(d));
+                if (dr * Resolve(distance) >= 0 && Math.Abs(dr) < Math.Abs(Resolve(distance)))
                     distance = d;
             }
 
@@ -363,7 +411,7 @@ public class ShapeDistanceFinder
 
         for (int i = 0; i < n; i++)
         {
-            double d = Resolve(getDist(selectors[i]));
+            double d = CorrectedScalar(i, origin, Resolve(getDist(selectors[i])));
             combined.Merge(selectors[i]);
             if (windings[i] > 0 && d >= 0) inner.Merge(selectors[i]);
             if (windings[i] < 0 && d <= 0) outer.Merge(selectors[i]);
@@ -386,7 +434,8 @@ public class ShapeDistanceFinder
                 if (windings[i] > 0)
                 {
                     MultiAndTrueDistance d = getDist(selectors[i]);
-                    if (Math.Abs(Resolve(d)) < Math.Abs(outerScalar) && Resolve(d) > Resolve(distance))
+                    double dr = CorrectedScalar(i, origin, Resolve(d));
+                    if (Math.Abs(dr) < Math.Abs(outerScalar) && dr > Resolve(distance))
                         distance = d;
                 }
         }
@@ -398,7 +447,8 @@ public class ShapeDistanceFinder
                 if (windings[i] < 0)
                 {
                     MultiAndTrueDistance d = getDist(selectors[i]);
-                    if (Math.Abs(Resolve(d)) < Math.Abs(innerScalar) && Resolve(d) < Resolve(distance))
+                    double dr = CorrectedScalar(i, origin, Resolve(d));
+                    if (Math.Abs(dr) < Math.Abs(innerScalar) && dr < Resolve(distance))
                         distance = d;
                 }
         }
@@ -409,7 +459,8 @@ public class ShapeDistanceFinder
             if (windings[i] != winding)
             {
                 MultiAndTrueDistance d = getDist(selectors[i]);
-                if (Resolve(d) * Resolve(distance) >= 0 && Math.Abs(Resolve(d)) < Math.Abs(Resolve(distance)))
+                double dr = CorrectedScalar(i, origin, Resolve(d));
+                if (dr * Resolve(distance) >= 0 && Math.Abs(dr) < Math.Abs(Resolve(distance)))
                     distance = d;
             }
 

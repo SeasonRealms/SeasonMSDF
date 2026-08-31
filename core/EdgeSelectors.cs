@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 // https://github.com/SeasonRealms/SeasonMSDF
 
-namespace SeasonMSDF;
+namespace Season.MSDF;
 
 // Multiplier for delta distance estimation used in edge cache invalidation.
 file static class EdgeSelectorParams
