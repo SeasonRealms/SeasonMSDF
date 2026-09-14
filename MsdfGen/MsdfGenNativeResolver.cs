@@ -4,7 +4,7 @@
 
 #pragma warning disable CA2255
 
-namespace SeasonMSDF.MsdfGen;
+namespace Season.MSDF.MsdfGen;
 
 internal static class MsdfGenNativeResolver
 {

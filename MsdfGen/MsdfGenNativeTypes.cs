@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 // https://github.com/SeasonRealms/SeasonMSDF
 
-namespace SeasonMSDF.MsdfGen;
+namespace Season.MSDF.MsdfGen;
 
 public enum MsdfGenStatus
 {
